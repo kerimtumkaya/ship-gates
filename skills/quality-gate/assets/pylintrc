@@ -1,0 +1,41 @@
+# Kalite kapısının varsayılan pylint ayarı (repoda pylint ayarı yoksa kullanılır).
+# SonarQube "Sonar way"e yakın: hatalar ve gerçek riskler açık; belge dizgisi zorunluluğu gibi gürültüler kapalı.
+[MAIN]
+jobs = 0
+ignore = .venv,venv,build,dist,node_modules,migrations
+
+[MESSAGES CONTROL]
+# Karmaşıklık SonarQube'daki gibi tek ölçüyle denetlenir: flake8 max-complexity = 15 (C901, fonksiyon başına).
+disable =
+    missing-module-docstring,
+    missing-class-docstring,
+    missing-function-docstring,
+    too-few-public-methods,
+    duplicate-code,
+    import-outside-toplevel,
+    broad-exception-caught,
+    fixme,
+    too-many-lines,
+    line-too-long,
+    consider-using-f-string,
+    unnecessary-lambda-assignment,
+    use-dict-literal,
+    use-list-literal,
+    too-many-locals,
+    too-many-statements,
+    too-many-branches,
+    too-many-return-statements,
+    too-many-instance-attributes,
+    too-many-public-methods
+
+[FORMAT]
+max-line-length = 120
+
+[DESIGN]
+max-args = 10
+max-positional-arguments = 10
+max-bool-expr = 5
+max-nested-blocks = 5
+
+[BASIC]
+good-names = i,j,k,n,x,y,s,e,f,p,r,v,t,c,d,m,_,df,ax,db,id,ok,st,fn,lo,hi
