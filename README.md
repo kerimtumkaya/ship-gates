@@ -1,5 +1,7 @@
 # ship-gates
 
+[![ci](https://github.com/kerimtumkaya/ship-gates/actions/workflows/ci.yml/badge.svg)](https://github.com/kerimtumkaya/ship-gates/actions/workflows/ci.yml)
+
 Three [Claude](https://claude.com) skills that make an AI coding agent hold its own work to the bar of a strict
 team: every change passes a **quality gate**, a **security gate** and a **pull-request review** before it is pushed.
 
@@ -51,7 +53,8 @@ that had nothing to do with style:
 
 ## Install
 
-Build the installable archives (or download them from the latest CI run's `skills` artifact):
+Download the three `.skill` archives from the [latest release](https://github.com/kerimtumkaya/ship-gates/releases/latest),
+or build them yourself:
 
 ```bash
 sh tools/package.sh        # → dist/quality-gate.skill, dist/security-gate.skill, dist/pr-review.skill

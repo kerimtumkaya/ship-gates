@@ -1,11 +1,11 @@
-# Kalite kapısının varsayılan pylint ayarı (repoda pylint ayarı yoksa kullanılır).
-# SonarQube "Sonar way"e yakın: hatalar ve gerçek riskler açık; belge dizgisi zorunluluğu gibi gürültüler kapalı.
+# Default pylint settings for the quality gate (used when the repository has no pylint configuration of its own).
+# Close to SonarQube's "Sonar way": errors and real risks are on; noise such as mandatory docstrings is off.
 [MAIN]
 jobs = 0
 ignore = .venv,venv,build,dist,node_modules,migrations
 
 [MESSAGES CONTROL]
-# Karmaşıklık SonarQube'daki gibi tek ölçüyle denetlenir: flake8 max-complexity = 15 (C901, fonksiyon başına).
+# Complexity is checked with a single measure, as in SonarQube: flake8 max-complexity = 15 (C901, per function).
 disable =
     missing-module-docstring,
     missing-class-docstring,
