@@ -159,6 +159,8 @@ jobs:
 
 Pin `<commit>` to a full commit id. The record check belongs in a workflow of its own that also runs on `edited`:
 it reads the description with `gh api`, saves it to a file and calls `ship_gates.py record --body <file> --head <sha>`.
+Let that workflow post the result as a commit status (see `.github/workflows/ship-gates-record.yml`): an incomplete
+record is still red, but the run does not fail and GitHub sends no "run failed" mail each time a pull request opens.
 
 New vulnerabilities are found in packages nobody touched, so run the dependency checks on a schedule too:
 `preflight.py --all --only packages --only manifests`.
