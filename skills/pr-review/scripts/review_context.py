@@ -25,7 +25,8 @@ GATE_CANDIDATES = [HERE.parent.parent / "quality-gate" / "scripts" / "quality_ga
 
 SECRET = re.compile(
     r"(sk-ant-[A-Za-z0-9_\-]{10,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{30,}|"
-    r"ghp_[A-Za-z0-9]{30,}|xox[abp]-[A-Za-z0-9\-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
+    r"ghp_[A-Za-z0-9]{30,}|xox[abp]-[A-Za-z0-9\-]{10,}|"
+    r"[MNO][A-Za-z0-9_\-]{23,27}\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
     r"(?i:(password|passwd|secret|token|api_key)\s*[:=]\s*['\"][^'\"\s]{8,}['\"]))"
 )
 DEBUG = re.compile(r"^\s*(breakpoint\(\)|import pdb|pdb\.set_trace\(\)|console\.log\()")
@@ -36,7 +37,8 @@ BIG = 500_000
 
 
 def git(repo, *args, check=True):
-    r = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=False)
+    r = subprocess.run(["git", "-c", "core.quotepath=false", *args], cwd=repo,
+                       capture_output=True, text=True, check=False)
     if check and r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()}")
     return r.stdout
@@ -70,7 +72,7 @@ def added_lines(diff):
     out, cur, n = [], None, 0
     for line in diff.splitlines():
         if line.startswith("+++ "):
-            cur = None if line.endswith("/dev/null") else line[6:]
+            cur = None if line.endswith("/dev/null") else line[6:].rstrip("\t")
         elif line.startswith("@@"):
             n = int(re.search(r"\+(\d+)", line).group(1))
         elif cur and line.startswith("+") and not line.startswith("+++"):
@@ -121,7 +123,7 @@ def flags(repo, a, b, diff):
             out.append(("MAJOR?", name, f"removed/renamed name is still used: {users.splitlines()[0]}"))
         else:
             out.append(("note", name, "removed/renamed public name: does anything outside use it?"))
-    files = git(repo, "diff", "--name-only", f"{a}..{b}").split()
+    files = git(repo, "diff", "--name-only", f"{a}..{b}").splitlines()
     src = [f for f in files if f.endswith(".py") and "test" not in f]
     tests = [f for f in files if "test" in f]
     if src and not tests:

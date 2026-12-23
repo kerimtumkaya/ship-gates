@@ -33,7 +33,9 @@ HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parent / "assets"
 EXCLUDE = [".venv/*", "venv/*", "env/*", "build/*", "dist/*", "node_modules/*", "*/migrations/*", ".git/*",
            "*/__pycache__/*", ".tox/*", "site-packages/*"]
-TEST_GLOBS = ["tests/*", "test/*", "*/tests/*", "test_*.py", "*/test_*.py", "*_test.py", "conftest.py", "*/conftest.py"]
+TEST_GLOBS = ["tests/*", "test/*", "*/tests/*", "*/test/*", "test_*.py", "*/test_*.py", "*_test.py",
+              "conftest.py", "*/conftest.py"]
+GIT = ["git", "-c", "core.quotepath=false"]
 DUP_WINDOW = 10          # SonarQube: blocks of at least 10 lines
 MIN_NEW_LINES = 20       # SonarQube: coverage and duplication are not applied to under 20 new lines
 TOOLS = {"flake8": "flake8", "pylint": "pylint", "pytest_cov": "pytest-cov", "coverage": "coverage"}
@@ -67,8 +69,13 @@ def is_test(path):
 
 
 # --- scope: which files, which lines are new ------------------------------------------------------------------
+def ls_files(repo, *args):
+    """File names as they are: without -z git quotes names such as 'ölçüm.py', and they would drop out silently."""
+    return [p for p in sh(["git", "ls-files", "-z", *args], repo, check=True).stdout.split("\0") if p]
+
+
 def py_files(repo):
-    out = sh(["git", "ls-files", "-co", "--exclude-standard", "*.py"], repo, check=True).stdout.split()
+    out = ls_files(repo, "-co", "--exclude-standard", "*.py")
     return sorted(p for p in out if not matches(p, EXCLUDE) and (Path(repo) / p).is_file())
 
 
@@ -94,22 +101,23 @@ def default_base(repo):
 def changed_lines(repo, base, commit=None, patterns=("*.py",)):
     """{file: set(line)} of new or changed lines. With a commit, only what that commit introduced."""
     if commit:
-        cmd = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", f"{commit}^!", "--", *patterns]
+        cmd = [*GIT, "diff", "-U0", "--no-color", "--no-ext-diff", f"{commit}^!", "--", *patterns]
         if sh(["git", "rev-parse", "--verify", "-q", f"{commit}^"], repo).returncode != 0:   # ilk commit
-            cmd = ["git", "show", "-U0", "--no-color", "--format=", commit, "--", *patterns]
+            cmd = [*GIT, "show", "-U0", "--no-color", "--format=", commit, "--", *patterns]
     else:
-        cmd = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", *patterns]
+        cmd = [*GIT, "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", *patterns]
     diff = sh(cmd, repo, check=True).stdout
     out, cur = defaultdict(set), None
     for line in diff.splitlines():
         if line.startswith("+++ "):
+            line = line.rstrip("\t")              # git ends a name that holds a space with a tab
             cur = None if line.endswith("/dev/null") else line[6:] if line.startswith("+++ b/") else line[4:]
         elif line.startswith("@@") and cur:
             m = re.search(r"\+(\d+)(?:,(\d+))?", line)
             start, n = int(m.group(1)), int(m.group(2) or 1)
             out[cur].update(range(start, start + n))
     if not commit:                         # untracked new files are entirely new
-        for p in sh(["git", "ls-files", "-o", "--exclude-standard", *patterns], repo).stdout.split():
+        for p in ls_files(repo, "-o", "--exclude-standard", *patterns):
             fp = Path(repo) / p
             if fp.is_file():
                 out[p].update(range(1, len(fp.read_text(encoding="utf-8", errors="replace").splitlines()) + 1))
@@ -267,7 +275,8 @@ def run_coverage(repo, out_dir, test_cmd):
     xml = Path(out_dir) / "coverage.xml"
     rc = Path(out_dir) / ".coveragerc"
     rc.write_text("[run]\nbranch = False\nsource = .\nomit =\n" +
-                  "".join(f"    {g}\n" for g in EXCLUDE + TEST_GLOBS + ["setup.py"]), encoding="utf-8")
+                  "".join(f"    {g}\n" for g in EXCLUDE + TEST_GLOBS + ["setup.py"]) +
+                  "[report]\ninclude_namespace_packages = True\n", encoding="utf-8")
     if test_cmd:
         cmd = test_cmd.split()
     else:
@@ -330,6 +339,7 @@ def evaluate(args, repo):
     cov_new = cov_all = None
     uncovered = {}
     if cov and cov["ok"]:
+        cov["lines"] = {f: v for f, v in cov["lines"].items() if f in files}      # not, say, a virtual environment
         exec_new = hit_new = 0
         for f, lines in cov["lines"].items():
             if f not in scope or is_test(f):

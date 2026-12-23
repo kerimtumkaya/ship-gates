@@ -114,8 +114,8 @@ The skills tell the agent what to do; `ci/ship_gates.py` lets GitHub show when i
 - **`code`** repeats what a machine can decide on the lines a pull request adds: preflight (which runs
   osv-scanner and ESLint), the quality gate (with tests and coverage), gitleaks and semgrep. A tool that is missing or crashes
   counts as a failure.
-- **`record`** looks for the results of all three gates, and zero open review findings, in the
-  pull request description. The commit has to be the one at the head of the pull request, so a new push makes an old
+- **`record`** looks for the results of all three gates, and zero open review findings, under the `Ship-gates` heading
+  of the pull request description. The commit has to be the one at the head of the pull request, so a new push makes an old
   approval invalid. The record is a statement by the agent, not a proof: the check catches a skipped review, not a
   dishonest one.
 

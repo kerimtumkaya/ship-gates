@@ -25,9 +25,11 @@ from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parent.parent / "skills"
 QUALITY_GATE = SKILLS / "quality-gate" / "scripts" / "quality_gate.py"
+GITLEAKS_CONFIG = SKILLS / "security-gate" / "assets" / "gitleaks.toml"
 PREFLIGHT = SKILLS / "preflight" / "scripts" / "preflight.py"
 SEMGREP_CONFIGS = ("p/default", "p/secrets")
 GATES = {"quality-gate": {"PASS"}, "security-gate": {"PASS"}, "pr-review": {"ONAY", "APPROVE"}}
+RECORD_SECTION = re.compile(r"^#+[ \t]*ship[- ]gates[ \t]*$(.*?)(?=^#+[ \t]|\Z)", re.M | re.S | re.I)
 RECORD_LINE = re.compile(r"^[ \t]*[-*][ \t]+[*`]*([a-z-]+)[*`]*[ \t]*:[*` \t]*([A-Za-z0-9]+)(.*)", re.M)
 OPEN_FINDINGS = re.compile(r"\b(maj[oö]r|min[oö]r)\b\W*(\d+)", re.I)
 SHORTEST_SHA = 7
@@ -62,6 +64,11 @@ def quality_gate(repo, fork, test_cmd=None):
     return result
 
 
+def gitleaks_config(repo):
+    """Our rules, unless the repository has its own; gitleaks finds that file by itself."""
+    return [] if (Path(repo) / ".gitleaks.toml").exists() else [f"--config={GITLEAKS_CONFIG}"]
+
+
 def code_checks(repo, base, test_cmd=None):
     fork = git(repo, "merge-base", "--end-of-options", base, "HEAD").strip()
     semgrep = ["semgrep", "scan", "--metrics=off", "--error", "--severity=ERROR", "--severity=WARNING",
@@ -69,7 +76,8 @@ def code_checks(repo, base, test_cmd=None):
     return [
         run_tool("preflight", [sys.executable, str(PREFLIGHT), "--base", fork], repo),
         quality_gate(repo, fork, test_cmd),
-        run_tool("gitleaks", ["gitleaks", "git", f"--log-opts={fork}..HEAD", "--redact", "--no-banner", "-v"], repo),
+        run_tool("gitleaks", ["gitleaks", "git", f"--log-opts={fork}..HEAD", "--redact", "--no-banner", "-v",
+                              *gitleaks_config(repo)], repo),
         run_tool("semgrep", semgrep, repo),
     ]
 
@@ -84,8 +92,10 @@ def open_findings_check(lines):
 
 def record_checks(body, head):
     """Reads lines such as `- pr-review: ONAY, major 0, minor 0` and `- commit: 1a2b3c4`. The review reports how many
-    findings are still open. When a gate has several lines, all of them have to pass."""
-    text = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    findings are still open. When a gate has several lines, all of them have to pass. Only the "Ship-gates" section is
+    read when there is one, so the rest of the description may mention the gates."""
+    text = re.sub(r"<!--.*?-->", "", body, flags=re.S).replace("\r\n", "\n")
+    text = "\n".join(RECORD_SECTION.findall(text)) or text
     found, reviews = {}, []
     for name, value, rest in RECORD_LINE.findall(text):
         found.setdefault(name, []).append(value)

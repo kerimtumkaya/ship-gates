@@ -191,6 +191,16 @@ def test_tracked_build_output_and_secret_files(pf, repo):
     assert [f.path for f in found(pf, repo, "files")] == [".env", "pkg/__pycache__"]
 
 
+@pytest.mark.parametrize("name, text, count", [
+    ("a.py", "print('FAIL' if bad else 'ok')\n", 1), ("a.mjs", "console.log(`FAILED ${name}`)\n", 1),
+    ("a.py", "import sys\nprint('FAIL')\nsys.exit(1)\n", 0), ("a.mjs", "console.error('FAIL'); process.exit(1)\n", 0),
+    ("a.py", "print('done')\n", 0), ("a.md", "print('FAIL')\n", 0),
+])
+def test_scripts_that_print_fail_have_to_fail(pf, repo, name, text, count):
+    repo.write(name, text)
+    assert len(found(pf, repo, "exits")) == count
+
+
 # --- scope ----------------------------------------------------------------------------------------------------
 def test_only_new_findings_block_and_a_growing_value_blocks_again(pf, repo, capsys):
     repo.write(".env", "")

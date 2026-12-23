@@ -147,3 +147,23 @@ def test_refs_that_look_like_options_are_rejected(qg, monkeypatch, repo, capsys)
                                           "--no-coverage"])
         assert qg.main() == 2 and "Not a valid git ref" in capsys.readouterr().err
     assert not target.exists()
+
+
+def test_names_with_spaces_and_other_letters_are_measured(qg, repo):
+    repo.write("ölçüm raporu.py", "a = 1\n")
+    repo.commit()
+    repo.write("ölçüm raporu.py", "a = 1\nb = 2\n")
+    repo.write("yeni dosya ğ.py", "c = 3\n")
+    assert qg.py_files(repo.path) == ["yeni dosya ğ.py", "ölçüm raporu.py"]
+    assert qg.changed_lines(repo.path, "HEAD") == {"ölçüm raporu.py": {2}, "yeni dosya ğ.py": {1}}
+    assert qg.is_test("games/x/test/flow.py")
+
+
+def test_a_file_that_no_test_imports_counts_as_not_covered(qg, monkeypatch, repo):
+    repo.write("calc.py", CLEAN)
+    repo.write("test_calc.py", CLEAN_TEST)
+    repo.write(".gitignore", "sub/venv/\n")
+    repo.write("sub/venv/library.py", block("library"))
+    repo.write("tools/script.py", block("forgotten") + block("also").replace("factor", "other"))
+    code, res, _ = run(qg, monkeypatch, repo, "--all")
+    assert code == 1 and list(res["uncovered"]) == ["tools/script.py"]

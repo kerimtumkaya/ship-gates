@@ -20,6 +20,7 @@ write code → preflight → quality-gate → commit → security-gate → pr-re
 | `manifests` | No dependency list, a package without a version, a `package.json` without a lock file | A package the scanner cannot see is not clean |
 | `leaks` | A line that prints the error of a request whose URL holds a webhook or a token (Python) | The error text holds the URL and the URL holds the secret; the usual rule sets miss it |
 | `files` | `__pycache__`, `node_modules`, `.venv` or `.env` tracked by git | - |
+| `exits` | A check script that prints FAIL and still ends with exit code 0 | CI shows such a script green |
 | `js` | JavaScript, TypeScript, Astro: ESLint errors, complexity ≤ 15, duplication ≤ 3% and Vitest coverage ≥ 80% on new code | The `quality-gate` script measures Python only |
 
 Only what the change adds blocks; older findings are listed as notes. Two details:
