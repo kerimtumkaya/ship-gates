@@ -99,10 +99,11 @@ def test_clean_change_passes_and_scanners_see_only_the_change(sg, branch, tools)
     assert not (tools / "osv-scanner.log").exists()
 
 
-def test_quality_findings_and_failing_test_command_fail(sg, branch, tools):
+def test_quality_findings_and_failing_test_command_fail(sg, branch, tools, capsys):
     branch.write("calc.py", CLEAN + "\n\ndef broken():\n    return missing_name\n")
     branch.commit()
     assert failed(sg.code_checks(branch.path, "main")) == ["quality-gate"]
+    assert "undefined name 'missing_name'" in capsys.readouterr().out    # the log says what to fix
     branch.git("checkout", "-q", "main")
     assert failed(sg.code_checks(branch.path, "main", "python -m pytest no_such_file.py")) == ["quality-gate"]
 

@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 QUALITY_GATE = Path(__file__).resolve().parent.parent / "skills" / "quality-gate" / "scripts" / "quality_gate.py"
@@ -50,16 +51,26 @@ def run_tool(name, cmd, repo, nothing_to_scan=None):
     return name, code == 0, "no findings" if code == 0 else f"exit code {code}, see the log"
 
 
+def quality_gate(repo, fork, test_cmd=None):
+    """The gate prints a summary; when it fails, the log also gets the findings and the test output."""
+    with tempfile.TemporaryDirectory() as out:
+        cmd = [sys.executable, str(QUALITY_GATE), "--base", fork, "--out", out]
+        if test_cmd:
+            cmd += ["--test-cmd", test_cmd]
+        result = run_tool("quality-gate", cmd, repo)
+        details = Path(out) / "report.md"
+        if not result[1] and details.exists():
+            print("\n" + details.read_text(encoding="utf-8"), flush=True)
+    return result
+
+
 def code_checks(repo, base, test_cmd=None):
     fork = git(repo, "merge-base", "--end-of-options", base, "HEAD").strip()
     changed = [p for p in git(repo, "diff", "--name-only", "-z", fork, "HEAD").split("\0") if p]
-    quality = [sys.executable, str(QUALITY_GATE), "--base", fork]
-    if test_cmd:
-        quality += ["--test-cmd", test_cmd]
     semgrep = ["semgrep", "scan", "--metrics=off", "--error", "--severity=ERROR", "--severity=WARNING",
                f"--baseline-commit={fork}", *(f"--config={c}" for c in SEMGREP_CONFIGS)]
     results = [
-        run_tool("quality-gate", quality, repo),
+        quality_gate(repo, fork, test_cmd),
         run_tool("gitleaks", ["gitleaks", "git", f"--log-opts={fork}..HEAD", "--redact", "--no-banner", "-v"], repo),
         run_tool("semgrep", semgrep, repo),
     ]
