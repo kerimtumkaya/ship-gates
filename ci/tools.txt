@@ -1,0 +1,4 @@
+# Exact versions, so that a new linter release never turns an unrelated pull request red.
+flake8==7.5.0
+pylint==4.2.1
+pytest-cov==7.1.0
