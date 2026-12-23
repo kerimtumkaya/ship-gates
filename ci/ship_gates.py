@@ -4,9 +4,10 @@
     ship_gates.py code   --base <ref> [--test-cmd "python -m pytest -q tests"]
     ship_gates.py record --body <file> --head <sha>
 
-`code` runs what a machine can decide on the lines a pull request adds: the quality gate, gitleaks, semgrep and,
-when a dependency file changed, osv-scanner. `record` checks that the pull request description holds the results of
-all three gates for the exact commit at its head, so an approval does not outlive the code it was given for.
+`code` runs what a machine can decide on the lines a pull request adds: preflight (which runs osv-scanner and, for
+JavaScript and TypeScript, ESLint), the quality gate, gitleaks and semgrep.
+`record` checks that the pull request description holds the results of all three gates for the exact commit at its
+head, so an approval does not outlive the code it was given for.
 
 Exit code: 0 PASS, 1 FAIL. A tool that is missing or crashes is a FAIL: a gate that did not run has not passed.
 """
@@ -22,15 +23,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-QUALITY_GATE = Path(__file__).resolve().parent.parent / "skills" / "quality-gate" / "scripts" / "quality_gate.py"
+SKILLS = Path(__file__).resolve().parent.parent / "skills"
+QUALITY_GATE = SKILLS / "quality-gate" / "scripts" / "quality_gate.py"
+PREFLIGHT = SKILLS / "preflight" / "scripts" / "preflight.py"
 SEMGREP_CONFIGS = ("p/default", "p/secrets")
-MANIFEST = re.compile(r"(^|/)(requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile\.lock|"
-                      r"package\.json|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.mod|Cargo\.lock)$")
 GATES = {"quality-gate": {"PASS"}, "security-gate": {"PASS"}, "pr-review": {"ONAY", "APPROVE"}}
 RECORD_LINE = re.compile(r"^[ \t]*[-*][ \t]+[*`]*([a-z-]+)[*`]*[ \t]*:[*` \t]*([A-Za-z0-9]+)(.*)", re.M)
 OPEN_FINDINGS = re.compile(r"\b(maj[oö]r|min[oö]r)\b\W*(\d+)", re.I)
 SHORTEST_SHA = 7
-OSV_NO_PACKAGES = 128
 
 
 def git(repo, *args):
@@ -40,14 +40,12 @@ def git(repo, *args):
     return r.stdout
 
 
-def run_tool(name, cmd, repo, nothing_to_scan=None):
+def run_tool(name, cmd, repo):
     """(name, passed, note). The tool's own output goes straight to the log."""
     print(f"\n=== {name}", flush=True)
     if shutil.which(cmd[0]) is None:
         return name, False, "not installed, so it did not run"
     code = subprocess.run(cmd, cwd=repo, check=False).returncode
-    if code == nothing_to_scan:
-        return name, True, "nothing to scan"
     return name, code == 0, "no findings" if code == 0 else f"exit code {code}, see the log"
 
 
@@ -66,21 +64,14 @@ def quality_gate(repo, fork, test_cmd=None):
 
 def code_checks(repo, base, test_cmd=None):
     fork = git(repo, "merge-base", "--end-of-options", base, "HEAD").strip()
-    changed = [p for p in git(repo, "diff", "--name-only", "-z", fork, "HEAD").split("\0") if p]
     semgrep = ["semgrep", "scan", "--metrics=off", "--error", "--severity=ERROR", "--severity=WARNING",
                f"--baseline-commit={fork}", *(f"--config={c}" for c in SEMGREP_CONFIGS)]
-    results = [
+    return [
+        run_tool("preflight", [sys.executable, str(PREFLIGHT), "--base", fork], repo),
         quality_gate(repo, fork, test_cmd),
         run_tool("gitleaks", ["gitleaks", "git", f"--log-opts={fork}..HEAD", "--redact", "--no-banner", "-v"], repo),
         run_tool("semgrep", semgrep, repo),
     ]
-    folders = sorted({str(Path(p).parent) for p in changed if MANIFEST.search(p) and (Path(repo) / p).is_file()})
-    if folders:
-        osv = ["osv-scanner", "scan", "source", *(f"./{f}" for f in folders)]
-        results.append(run_tool("osv-scanner", osv, repo, nothing_to_scan=OSV_NO_PACKAGES))
-    else:
-        results.append(("osv-scanner", True, "not needed: no dependency file changed"))
-    return results
 
 
 def open_findings_check(lines):

@@ -2,13 +2,14 @@
 
 [![ci](https://github.com/kerimtumkaya/ship-gates/actions/workflows/ci.yml/badge.svg)](https://github.com/kerimtumkaya/ship-gates/actions/workflows/ci.yml)
 
-Three [Claude](https://claude.com) skills that make an AI coding agent hold its own work to the bar of a strict
-team: every change passes a **quality gate**, a **security gate** and a **pull-request review** before it is pushed.
+Four [Claude](https://claude.com) skills that make an AI coding agent hold its own work to the bar of a strict
+team: after a **preflight** check, every change passes a **quality gate**, a **security gate** and a **pull-request
+review** before it is pushed.
 
 ```
-write code → quality-gate → commit → security-gate → pr-review → push
-                 │                        │               │
-          fix until PASS          fix until PASS    fix until APPROVED
+write code → preflight → quality-gate → commit → security-gate → pr-review → push
+                 │            │                        │              │
+          fix until PASS  fix until PASS        fix until PASS   fix until APPROVED
 ```
 
 I use them on my own repositories, where Claude writes most of the code and pushes straight to `main`. Without a
@@ -18,6 +19,7 @@ reviewer in the loop, these gates are the reviewer.
 
 | Skill | When | What it does | Blocks on |
 |---|---|---|---|
+| [`preflight`](skills/preflight/SKILL.md) | before the quality gate, and weekly on the whole repository | mistakes that keep coming back: vulnerable, unversioned or unlisted packages, secrets in error messages, junk tracked by git; ESLint, duplication and Vitest coverage for JavaScript and TypeScript | anything the change adds |
 | [`quality-gate`](skills/quality-gate/SKILL.md) | before each commit | SonarQube-style checks on **new code**: flake8, pylint, duplication, test coverage, complexity | any major or minor issue, failing tests, coverage < 80%, duplication > 3% |
 | [`security-gate`](skills/security-gate/SKILL.md) | after each commit | reads the commit like an attacker: secrets, auth/IDOR, injection, XSS, SSRF, webhooks, LLM prompt injection, CI/CD; runs gitleaks, semgrep, osv-scanner | any critical or high finding (medium is fixed by default) |
 | [`pr-review`](skills/pr-review/SKILL.md) | after each commit, before push | reviews the unpushed range like a pull request and returns APPROVED or CHANGES REQUESTED with major/minor findings | any major **or minor** finding |
@@ -53,24 +55,23 @@ that had nothing to do with style:
 
 ## Install
 
-Download the three `.skill` archives from the [latest release](https://github.com/kerimtumkaya/ship-gates/releases/latest),
+Download the `.skill` archives from the [latest release](https://github.com/kerimtumkaya/ship-gates/releases/latest),
 or build them yourself:
 
 ```bash
-sh tools/package.sh        # → dist/quality-gate.skill, dist/security-gate.skill, dist/pr-review.skill
+sh tools/package.sh        # → dist/<name>.skill, one per skill
 ```
 
 - **Claude apps:** upload each `.skill` file in your skills settings.
 - **Claude Code:** copy the folders from `skills/` into `~/.claude/skills/` (or your project's `.claude/skills/`).
 
-Keep `quality-gate` and `pr-review` side by side: `pr-review` finds the gate script next to it and runs it on the
-range under review.
+Keep `preflight`, `quality-gate` and `pr-review` side by side: the other two use the gate script next to them.
 
 To make the gates part of every coding task in a repository, add a short rule to its `CLAUDE.md`, for example:
 
 ```markdown
 ## Gates
-Before every commit run the quality-gate skill until PASS. After every commit run security-gate and pr-review;
+Before every commit run the preflight and quality-gate skills until PASS. After every commit run security-gate and pr-review;
 push only after security-gate PASS and pr-review APPROVED.
 ```
 
@@ -79,6 +80,7 @@ push only after security-gate PASS and pr-review APPROVED.
 ## Using the scripts directly
 
 ```bash
+python skills/preflight/scripts/preflight.py                   # pre-checks on everything not yet pushed
 python skills/quality-gate/scripts/quality_gate.py             # everything not yet pushed
 python skills/quality-gate/scripts/quality_gate.py --all       # whole repository (baseline)
 python skills/quality-gate/scripts/quality_gate.py --commit HEAD
@@ -101,16 +103,16 @@ Scope: `a077712…` · 56 files · 2403 new code lines
 | Duplication on new code | 0.0% | ≤ 3.0% | ✅ |
 ```
 
-The quality gate's script covers Python. For other languages the skill tells the agent to apply the same
-conditions with the repository's own tools (eslint, tsc, go vet, jest --coverage…). The security gate and the
+The quality gate's script covers Python and preflight covers JavaScript and TypeScript. For other languages the skill
+tells the agent to apply the same conditions with the repository's own tools (go vet, cargo clippy…). The security gate and the
 review are language-agnostic.
 
 ## Pull request checks
 
 The skills tell the agent what to do; `ci/ship_gates.py` lets GitHub show when it did not happen. It has two parts:
 
-- **`code`** repeats what a machine can decide on the lines a pull request adds: the quality gate (with tests and
-  coverage), gitleaks, semgrep and, when a dependency file changed, osv-scanner. A tool that is missing or crashes
+- **`code`** repeats what a machine can decide on the lines a pull request adds: preflight (which runs
+  osv-scanner and ESLint), the quality gate (with tests and coverage), gitleaks and semgrep. A tool that is missing or crashes
   counts as a failure.
 - **`record`** looks for the results of all three gates, and zero open review findings, in the
   pull request description. The commit has to be the one at the head of the pull request, so a new push makes an old
@@ -158,10 +160,14 @@ jobs:
 Pin `<commit>` to a full commit id. The record check belongs in a workflow of its own that also runs on `edited`:
 it reads the description with `gh api`, saves it to a file and calls `ship_gates.py record --body <file> --head <sha>`.
 
+New vulnerabilities are found in packages nobody touched, so run the dependency checks on a schedule too:
+`preflight.py --all --only packages --only manifests`.
+
 ## Repository layout
 
 ```
 skills/
+  preflight/      SKILL.md · scripts/ (preflight.py, js_checks.py, findings.py) · assets/eslint/ (pinned ESLint)
   quality-gate/   SKILL.md · scripts/quality_gate.py · assets/ (default flake8 and pylint settings)
   security-gate/  SKILL.md
   pr-review/      SKILL.md · scripts/review_context.py

@@ -9,7 +9,7 @@ Every coding task runs this gate before committing, and nothing is committed unt
 commit, `security-gate` and `pr-review` take over; the push only happens after their approval.
 
 ```
-write code → quality-gate (fix until PASS) → commit → security-gate → pr-review (fix until APPROVED) → push
+write code → preflight → quality-gate (fix until PASS) → commit → security-gate → pr-review (fix until APPROVED) → push
 ```
 
 ## What is measured (the SonarQube "Sonar way" equivalent)
@@ -75,8 +75,8 @@ test runs) is written to a temporary folder outside the repository, whose path i
 
 ## Out of scope
 
-- The script is for Python repositories. In other languages (JS/TS, Go...) apply the same conditions with the
-  repository's own tools (eslint, tsc, go vet, jest --coverage...) and report them in the same table; do not skip
+- The script is for Python; `preflight` measures JS/TS. In other languages (Go...) apply the same conditions with the
+  repository's own tools (go vet...) and report them in the same table; do not skip
   the step because there is no script.
 - If the tools cannot be installed (no network, for example), do not treat the gate as passed; tell the user why
   and which step is missing.

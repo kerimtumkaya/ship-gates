@@ -91,14 +91,14 @@ def default_base(repo):
     return "HEAD"
 
 
-def changed_lines(repo, base, commit=None):
+def changed_lines(repo, base, commit=None, patterns=("*.py",)):
     """{file: set(line)} of new or changed lines. With a commit, only what that commit introduced."""
     if commit:
-        cmd = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", f"{commit}^!", "--", "*.py"]
+        cmd = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", f"{commit}^!", "--", *patterns]
         if sh(["git", "rev-parse", "--verify", "-q", f"{commit}^"], repo).returncode != 0:   # ilk commit
-            cmd = ["git", "show", "-U0", "--no-color", "--format=", commit, "--", "*.py"]
+            cmd = ["git", "show", "-U0", "--no-color", "--format=", commit, "--", *patterns]
     else:
-        cmd = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", "*.py"]
+        cmd = ["git", "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", *patterns]
     diff = sh(cmd, repo, check=True).stdout
     out, cur = defaultdict(set), None
     for line in diff.splitlines():
@@ -109,7 +109,7 @@ def changed_lines(repo, base, commit=None):
             start, n = int(m.group(1)), int(m.group(2) or 1)
             out[cur].update(range(start, start + n))
     if not commit:                         # untracked new files are entirely new
-        for p in sh(["git", "ls-files", "-o", "--exclude-standard", "*.py"], repo).stdout.split():
+        for p in sh(["git", "ls-files", "-o", "--exclude-standard", *patterns], repo).stdout.split():
             fp = Path(repo) / p
             if fp.is_file():
                 out[p].update(range(1, len(fp.read_text(encoding="utf-8", errors="replace").splitlines()) + 1))
