@@ -1,3 +1,5 @@
+# The result is written to the commit as the `ship-gates-record` status: an incomplete record is red on the pull request,
+# but the run itself does not fail, so GitHub sends no mail. A mail means that this workflow itself is broken.
 name: ship-gates-record
 
 # Runs again whenever the description is edited, so it stays apart from the slower code checks.
@@ -8,13 +10,14 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  statuses: write
 
 concurrency:
   group: ship-gates-record-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  ship-gates-record:
+  read-record:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -26,7 +29,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          STATUSES: repos/${{ github.repository }}/statuses
         run: |
           gh api "$PR" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
           head="$(gh api "$PR" --jq .head.sha)"
-          python3 ci/ship_gates.py record --body "$RUNNER_TEMP/body.md" --head "$head"
+          state=failure
+          python3 ci/ship_gates.py record --body "$RUNNER_TEMP/body.md" --head "$head" && state=success
+          gh api "$STATUSES/$head" -f state="$state" -f context=ship-gates-record -f target_url="$RUN" --silent

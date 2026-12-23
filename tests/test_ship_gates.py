@@ -96,7 +96,6 @@ def test_clean_change_passes_and_scanners_see_only_the_change(sg, branch, tools)
     assert sg.main(["code", "--base", "main", "--repo", str(branch.path)]) == 0
     assert f"--log-opts={fork}..HEAD" in (tools / "gitleaks.log").read_text()
     assert f"--baseline-commit={fork}" in (tools / "semgrep.log").read_text()
-    assert not (tools / "osv-scanner.log").exists()
 
 
 def test_quality_findings_and_failing_test_command_fail(sg, branch, tools, capsys):
@@ -108,15 +107,17 @@ def test_quality_findings_and_failing_test_command_fail(sg, branch, tools, capsy
     assert failed(sg.code_checks(branch.path, "main", "python -m pytest no_such_file.py")) == ["quality-gate"]
 
 
-def test_scanner_finding_fails_and_dependency_change_runs_osv(sg, branch, tools):
+def test_scanner_and_preflight_findings_fail(sg, branch, tools, capfd):
     branch.write("sub/requirements.txt", "requests==2.0\n")
+    branch.write("sub/a.pyc", "")
     branch.commit()
     (tools / "gitleaks.code").write_text("1")
-    (tools / "osv-scanner.code").write_text("1")
-    assert failed(sg.code_checks(branch.path, "main")) == ["gitleaks", "osv-scanner"]
-    assert (tools / "osv-scanner.log").read_text().split() == ["scan", "source", "./sub"]
-    (tools / "osv-scanner.code").write_text("128")                      # its exit code for "no packages found"
-    assert failed(sg.code_checks(branch.path, "main")) == ["gitleaks"]
+    (tools / "osv-scanner").write_text('#!/bin/sh\necho \'{"results": []}\'\n')
+    assert failed(sg.code_checks(branch.path, "main")) == ["preflight", "gitleaks"]
+    out = capfd.readouterr().out
+    assert "read no package from this file" in out and "`sub/a.pyc` tracked by git" in out
+    (tools / "osv-scanner").write_text("#!/bin/sh\nexit 127\n")
+    assert "preflight" in failed(sg.code_checks(branch.path, "main"))
 
 
 def test_missing_tool_and_bad_base_are_failures(sg, branch, monkeypatch, capsys):

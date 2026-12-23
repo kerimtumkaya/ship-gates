@@ -10,7 +10,7 @@ it is pushed. The verdict is **APPROVED** or **CHANGES REQUESTED**. **No approva
 finding is resolved**; the push only happens after APPROVED.
 
 ```
-write code → quality-gate → commit → security-gate → pr-review ⟲ (fix → quality-gate → commit) → APPROVED → push
+write code → preflight → quality-gate → commit → security-gate → pr-review ⟲ (fix → quality-gate → commit) → APPROVED → push
 ```
 
 ## 1. Set the scope and collect context
