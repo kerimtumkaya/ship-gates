@@ -92,6 +92,20 @@ Repeat until APPROVED. If the same finding survives two rounds, or the fix needs
 
 ## 6. After approval
 
+Write the result into the pull request description (without a pull request: into the commit message). A CI check can
+read these lines; it fails when one is missing, a finding is open or the commit is not the head of the pull request:
+
+```markdown
+## Ship-gates
+- quality-gate: PASS
+- security-gate: PASS
+- pr-review: APPROVE, major 0, minor 0
+- commit: <id of the last reviewed commit, at least 7 characters>
+```
+
+Write PASS only for a gate that really ran. If a gate or a tool could not run, say so on its line and tell the user.
+After every new commit on the pull request, run the gates again and update the record.
+
 Push (following the repository's convention: straight to the main branch or to a PR branch). Tell the user briefly:
 the verdict, how many rounds it took, a summary of the closed findings, the pushed commits.
 

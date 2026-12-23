@@ -105,6 +105,59 @@ The quality gate's script covers Python. For other languages the skill tells the
 conditions with the repository's own tools (eslint, tsc, go vet, jest --coverage…). The security gate and the
 review are language-agnostic.
 
+## Pull request checks
+
+The skills tell the agent what to do; `ci/ship_gates.py` lets GitHub show when it did not happen. It has two parts:
+
+- **`code`** repeats what a machine can decide on the lines a pull request adds: the quality gate (with tests and
+  coverage), gitleaks, semgrep and, when a dependency file changed, osv-scanner. A tool that is missing or crashes
+  counts as a failure.
+- **`record`** looks for the results of all three gates, and zero open review findings, in the
+  pull request description. The commit has to be the one at the head of the pull request, so a new push makes an old
+  approval invalid. The record is a statement by the agent, not a proof: the check catches a skipped review, not a
+  dishonest one.
+
+```markdown
+## Ship-gates
+- quality-gate: PASS
+- security-gate: PASS
+- pr-review: APPROVE, major 0, minor 0
+- commit: 1a2b3c4d
+```
+
+```yaml
+# .github/workflows/ship-gates.yml
+name: ship-gates
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  code:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest
+      - name: Ship gates
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          git clone -q https://github.com/kerimtumkaya/ship-gates "$RUNNER_TEMP/ship-gates"
+          git -C "$RUNNER_TEMP/ship-gates" checkout -q <commit>
+          sh "$RUNNER_TEMP/ship-gates/ci/install.sh" "$RUNNER_TEMP/bin"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          python "$RUNNER_TEMP/ship-gates/ci/ship_gates.py" code --base "$BASE"
+```
+
+Pin `<commit>` to a full commit id. The record check belongs in a workflow of its own that also runs on `edited`:
+it reads the description with `gh api`, saves it to a file and calls `ship_gates.py record --body <file> --head <sha>`.
+
 ## Repository layout
 
 ```
@@ -112,6 +165,7 @@ skills/
   quality-gate/   SKILL.md · scripts/quality_gate.py · assets/ (default flake8 and pylint settings)
   security-gate/  SKILL.md
   pr-review/      SKILL.md · scripts/review_context.py
+ci/               ship_gates.py (pull request checks) · install.sh and tools.txt (pinned tools)
 tests/            the scripts tested against throwaway git repositories
 tools/package.sh  builds dist/*.skill
 ```
