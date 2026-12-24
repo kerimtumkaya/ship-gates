@@ -74,8 +74,9 @@ Install what is missing (`pip install`, npm or a GitHub release). If a tool cann
 run" in the report and continue with the manual review. Never present a tool that did not run as if its coverage
 existed.
 
-- **Secrets**: `gitleaks git --log-opts="<range>" --redact -v`. Also run `gitleaks dir .` for un-ignored `.env`
-  files and the like in the working tree.
+- **Secrets**: `gitleaks git --log-opts="<range>" --redact -v`. Without a `.gitleaks.toml` in the
+  repository, add `--config <skill_folder>/assets/gitleaks.toml`, which also finds formats gitleaks misses (a Discord
+  bot token). Also run `gitleaks dir .` for un-ignored `.env` files and the like in the working tree.
 - **SAST**: `semgrep scan --metrics=off --config p/default --config p/secrets <changed files>`. Add `p/javascript`,
   `p/typescript`, `p/react`, `p/nextjs`, `p/python`, `p/flask`, `p/django`, `p/dockerfile`, `p/github-actions` to
   match the stack.

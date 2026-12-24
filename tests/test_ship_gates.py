@@ -1,7 +1,10 @@
 """ship_gates.py: the pull request checks."""
 import os
+import re
 import subprocess
 import sys
+import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -72,6 +75,24 @@ def test_complete_record_passes(sg):
 def test_incomplete_or_stale_record_fails(sg, old, new, gate):
     assert old in RECORD
     assert failed(sg.record_checks(RECORD.replace(old, new), HEAD)) == [gate]
+
+
+def test_only_the_ship_gates_section_is_read(sg):
+    body = "## What changed\n- quality-gate: measures more files\n\n" + RECORD + "\n## Notes\n- commit: later\n"
+    assert not failed(sg.record_checks(body, HEAD))
+    assert not failed(sg.record_checks(body.replace("\n", "\r\n"), HEAD))
+    assert failed(sg.record_checks(body.replace("security-gate: PASS", "security-gate: BLOCK"), HEAD)) == \
+        ["security-gate"]
+
+
+def test_gitleaks_uses_our_rules_unless_the_repository_has_its_own(sg, repo):
+    config, = sg.gitleaks_config(repo.path)
+    rule, = tomllib.loads(Path(config.removeprefix("--config=")).read_text(encoding="utf-8"))["rules"]
+    token = ".".join(["MTk4NjIyNDgzNDcxOTI1MjQ4", "Cl2FMQ", "ZnCjm1XVW7vRze4b7Cq4se7kKWs"])
+    assert re.search(rule["regex"], f'token = "{token}"').group(1) == token
+    assert not re.search(rule["regex"], "a.b.c MODULE_NAME.method.call")
+    repo.write(".gitleaks.toml", "")
+    assert not sg.gitleaks_config(repo.path)
 
 
 def test_empty_description_fails_every_check(sg):

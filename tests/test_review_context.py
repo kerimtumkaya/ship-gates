@@ -83,3 +83,14 @@ def test_refs_that_look_like_options_are_rejected(rc, monkeypatch, repo, capsys)
         monkeypatch.setattr(sys, "argv", ["review_context.py", "--repo", str(repo.path), "--no-gate", *args])
         assert rc.main() == 2 and "Not a valid git ref" in capsys.readouterr().err
     assert not target.exists()
+
+
+def test_names_with_spaces_and_a_discord_token(rc, repo):
+    repo.write("a.txt", "a")
+    repo.commit()
+    token = ".".join(["MTk4NjIyNDgzNDcxOTI1MjQ4", "Cl2FMQ", "ZnCjm1XVW7vRze4b7Cq4se7kKWs" + "x"])
+    repo.write("gizli ş.py", f'BOT = "{token}"\n')
+    repo.commit()
+    diff = rc.git(repo.path, "diff", "HEAD~1..HEAD")
+    assert ("MAJOR?", "gizli ş.py:1", "value that looks like a secret key or password") in \
+        rc.flags(repo.path, "HEAD~1", "HEAD", diff)

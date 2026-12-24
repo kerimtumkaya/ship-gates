@@ -11,6 +11,7 @@ Checks:
   manifests  dependencies the scanner cannot see: no list, no version, no lock file
   leaks      an HTTP error printed or logged although its URL holds a secret (a webhook address, a token)
   files      build output or secrets files tracked by git
+  exits      a check script that prints FAIL and still ends with exit code 0, so CI shows it green
   js         JavaScript and TypeScript: ESLint, duplication and Vitest coverage (see js_checks.py)
 
 With a base, only what the change adds blocks; what was there before is listed as a note. The exception is a
@@ -284,8 +285,25 @@ def check_files(root, files):
                     "git rm --cached it and add it to .gitignore") for path, inside in sorted(folders.items())]
 
 
+# --- check scripts that cannot fail ---------------------------------------------------------------------------
+PRINTS_FAIL = re.compile(r"\b(?:print|console\.\w+)\(.*\bFAIL(?:ED)?\b")
+CAN_FAIL = re.compile(r"\bsys\.exit\b|\bSystemExit\b|\bprocess\.exit|\bassert\b|\braise\b|\bthrow\b|\bexit\(")
+
+
+def check_exits(root, files):
+    out = []
+    for f in (f for f in files if f.endswith((".py", ".js", ".mjs", ".cjs", ".ts"))):
+        text = (root / f).read_text(encoding="utf-8", errors="replace")
+        lines = [n for n, line in enumerate(text.splitlines(), 1) if PRINTS_FAIL.search(line)]
+        if lines and not CAN_FAIL.search(text):
+            out.append(Finding("exits", f, "always-0", "prints FAIL but always ends with exit code 0, so CI shows it "
+                               "green: exit with 1 when something failed", line=lines[0]))
+    return out
+
+
 # --- scope and report -----------------------------------------------------------------------------------------
-CHECKS = {"packages": check_packages, "manifests": check_manifests, "leaks": check_leaks, "files": check_files}
+CHECKS = {"packages": check_packages, "manifests": check_manifests, "leaks": check_leaks, "files": check_files,
+          "exits": check_exits}
 
 
 def resolve(repo, ref):

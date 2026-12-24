@@ -1,0 +1,11 @@
+# The rules that come with gitleaks, plus the key formats they miss.
+# A repository with a .gitleaks.toml of its own keeps using that one; it can extend this file.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "discord-bot-token"
+description = "Discord bot token: whoever has it controls the bot"
+regex = '''\b([MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,45})(?:[^A-Za-z0-9_-]|$)'''
+secretGroup = 1
+entropy = 3.5
