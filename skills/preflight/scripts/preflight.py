@@ -11,6 +11,7 @@ Checks:
   manifests  dependencies the scanner cannot see: no list, no version, no lock file
   leaks      an HTTP error printed or logged although its URL holds a secret (a webhook address, a token)
   files      build output or secrets files tracked by git
+  swallowed  a broad except that hides the error: no log, no re-raise, no reason written beside it
   exits      a check script that prints FAIL and still ends with exit code 0, so CI shows it green
   js         JavaScript and TypeScript: ESLint, duplication and Vitest coverage (see js_checks.py)
 
@@ -34,8 +35,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tokenize
 import tomllib
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 
 from findings import Finding, sh, tracked
@@ -272,6 +274,67 @@ def check_leaks(root, files):
     return out
 
 
+# --- errors that disappear ------------------------------------------------------------------------------------
+BROAD = {"Exception", "BaseException"}
+TOOL_COMMENT = re.compile(r"(?:\b(?:noqa|nosec|nosemgrep)\b|\b(?:type|pragma|pylint|fmt|ruff):)"
+                          r".*?(?= - |[#(—]|$)", re.I)
+EMPTY_CALLS = {"dict", "list", "set", "tuple", "DataFrame", "Series"}
+
+
+def reasons(path):
+    """Line numbers with a comment that says something. A comment that only silences a tool is not a reason;
+    `# noqa: BLE001 - why` is one."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return {t.start[0] for t in tokenize.generate_tokens(StringIO(text).readline)
+            if t.type == tokenize.COMMENT and re.search(r"\w", TOOL_COMMENT.sub("", t.string))}
+
+
+def is_broad(kind):
+    """`except:`, `except Exception:`, or a tuple that holds one of these."""
+    kinds = kind.elts if isinstance(kind, ast.Tuple) else [kind]
+    return any(k is None or getattr(k, "id", getattr(k, "attr", "")) in BROAD for k in kinds)
+
+
+def is_empty(value):
+    """None, a constant or an empty container: to the caller it looks like a normal answer."""
+    if isinstance(value, (ast.List, ast.Tuple, ast.Set)):
+        return all(map(is_empty, value.elts))
+    if isinstance(value, ast.Dict):
+        return not value.keys
+    if isinstance(value, ast.Call):
+        return not value.args and not value.keywords and \
+            getattr(value.func, "id", getattr(value.func, "attr", "")) in EMPTY_CALLS
+    return value is None or isinstance(value, ast.Constant)
+
+
+def is_silent(statement):
+    if isinstance(statement, ast.Return):
+        return is_empty(statement.value)
+    return isinstance(statement, (ast.Pass, ast.Continue, ast.Break)) or \
+        isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant)
+
+
+def swallows(node):
+    """Whether this node drops every error: a broad handler that does nothing, or suppress(Exception)."""
+    if isinstance(node, ast.ExceptHandler):
+        return is_broad(node.type) and all(map(is_silent, node.body))
+    if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "suppress":
+        return any(map(is_broad, node.args))
+    return False
+
+
+def check_swallowed(root, files):
+    out = []
+    for f in (f for f in files if f.endswith(".py")):
+        found = [node for node in ast.walk(parse(root / f)) if swallows(node)]
+        explained = reasons(root / f) if found else set()
+        out += [Finding("swallowed", f, ast.unparse(node), "this hides every error, so a failure looks like an empty "
+                        "result: log it, show the result as unknown, or write the reason in a comment here",
+                        line=node.lineno)
+                for node in found if not explained & set(range(node.lineno, node.end_lineno + 1))]
+    return out
+
+
 # --- tracked files that do not belong in git ------------------------------------------------------------------
 def check_files(root, files):
     ours = (root / ".git").exists()                    # the exported base is not a repository; all of it was tracked
@@ -302,8 +365,8 @@ def check_exits(root, files):
 
 
 # --- scope and report -----------------------------------------------------------------------------------------
-CHECKS = {"packages": check_packages, "manifests": check_manifests, "leaks": check_leaks, "files": check_files,
-          "exits": check_exits}
+CHECKS = {"packages": check_packages, "manifests": check_manifests, "leaks": check_leaks, "swallowed": check_swallowed,
+          "files": check_files, "exits": check_exits}
 
 
 def resolve(repo, ref):

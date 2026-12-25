@@ -19,7 +19,7 @@ reviewer in the loop, these gates are the reviewer.
 
 | Skill | When | What it does | Blocks on |
 |---|---|---|---|
-| [`preflight`](skills/preflight/SKILL.md) | before the quality gate, and weekly on the whole repository | mistakes that keep coming back: vulnerable, unversioned or unlisted packages, secrets in error messages, junk tracked by git; ESLint, duplication and Vitest coverage for JavaScript and TypeScript | anything the change adds |
+| [`preflight`](skills/preflight/SKILL.md) | before the quality gate, and weekly on the whole repository | mistakes that keep coming back: vulnerable, unversioned or unlisted packages, secrets in error messages, swallowed errors, junk tracked by git; ESLint, duplication and Vitest coverage for JavaScript and TypeScript | anything the change adds |
 | [`quality-gate`](skills/quality-gate/SKILL.md) | before each commit | SonarQube-style checks on **new code**: flake8, pylint, duplication, test coverage, complexity | any major or minor issue, failing tests, coverage < 80%, duplication > 3% |
 | [`security-gate`](skills/security-gate/SKILL.md) | after each commit | reads the commit like an attacker: secrets, auth/IDOR, injection, XSS, SSRF, webhooks, LLM prompt injection, CI/CD; runs gitleaks, semgrep, osv-scanner | any critical or high finding (medium is fixed by default) |
 | [`pr-review`](skills/pr-review/SKILL.md) | after each commit, before push | reviews the unpushed range like a pull request and returns APPROVED or CHANGES REQUESTED with major/minor findings | any major **or minor** finding |
@@ -185,6 +185,11 @@ CI runs the quality gate on this repository itself and builds the skill archives
 These are gates for an agent's day-to-day changes, not a replacement for a penetration test, a human security
 review before launching a product that handles money or personal data, or a real SonarQube instance with history
 and dashboards.
+
+## Credits
+
+The silent-failure check and the second reader started from two ideas in [ECC](https://github.com/affaan-m/ecc) (MIT);
+the wording and the code here are our own.
 
 ## License
 
