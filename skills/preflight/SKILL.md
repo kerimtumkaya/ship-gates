@@ -1,6 +1,6 @@
 ---
 name: preflight
-description: Pre-checks before the gates, for mistakes that keep coming back (vulnerable or unversioned packages, secrets in error messages, junk tracked by git, JS/TS quality). Use on every code change before quality-gate, and weekly on the whole repository.
+description: Pre-checks before the gates, for mistakes that keep coming back (vulnerable or unversioned packages, secrets in error messages, swallowed errors, junk tracked by git, JS/TS quality). Use on every code change before quality-gate, and weekly on the whole repository.
 ---
 
 # Preflight (before quality-gate)
@@ -19,6 +19,7 @@ write code → preflight → quality-gate → commit → security-gate → pr-re
 | `packages` | Packages with a known vulnerability, at the locked or the **oldest allowed** version | osv-scanner silently skips lines such as `>=2,<3`, does not read `pyproject.toml`, and still says "clean" |
 | `manifests` | No dependency list, a package without a version, a `package.json` without a lock file | A package the scanner cannot see is not clean |
 | `leaks` | A line that prints the error of a request whose URL holds a webhook or a token (Python) | The error text holds the URL and the URL holds the secret; the usual rule sets miss it |
+| `swallowed` | An `except` or a `suppress(Exception)` that drops every error and returns an empty answer (Python); an empty `catch` in JavaScript | The failure looks like "no results", and the tests still pass |
 | `files` | `__pycache__`, `node_modules`, `.venv` or `.env` tracked by git | - |
 | `exits` | A check script that prints FAIL and still ends with exit code 0 | CI shows such a script green |
 | `js` | JavaScript, TypeScript, Astro: ESLint errors, complexity ≤ 15, duplication ≤ 3% and Vitest coverage ≥ 80% on new code | The `quality-gate` script measures Python only |
@@ -55,6 +56,9 @@ The `js` check runs the tests of packages that use Vitest, and runs `npm ci` whe
   on an index, add `[tool.ship-gates] local-packages = ["name"]` to `pyproject.toml`.
 - **Secret in an error:** write `type(e).__name__` or the status code instead of `{e}`. Re-raise with
   `raise ... from None`, or the original error still shows in the traceback.
+- **Swallowed error:** first ask what the person using this sees when it fails. If that is "nothing found", they are
+  misinformed. Log the error and show the result as unknown, or catch only the error you expect. When dropping it is
+  deliberate, write why on the `except` line or under it (`# noqa: BLE001 - why`); a bare silencing mark is no reason.
 - **Junk in git:** `git rm --cached`, then `.gitignore`. If a `.env` was tracked, its secrets have to be replaced:
   deleting the file leaves them in the history. Say so to the user.
 - **Complexity:** split the function into meaningful parts without changing what it does.
@@ -69,4 +73,6 @@ The `js` check runs the tests of packages that use Vitest, and runs `npm ci` whe
 
 - `leaks` reads Python only and recognises names that look like a secret (webhook, token, key...). No finding does
   not prove there is no leak; `security-gate` still reads the code.
+- `swallowed` finds only a block that does nothing. Code that logs and forgets, assigns a default or writes
+  `.catch(() => [])` is left to `pr-review`.
 - Coverage is not measured for a JavaScript package that does not use Vitest; the report notes it, so tell the user.
