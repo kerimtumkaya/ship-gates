@@ -34,25 +34,46 @@ Even if you wrote the code, read it from `diff.patch` and the current files, not
 with extra suspicion. Look at the callers of every changed function too (`git grep`). Checklist:
 
 1. **Correctness:** logic, edge cases (empty, None, zero, very large), error paths, race conditions, irreversible
-   operations (deleting, sending, paying).
+   operations (deleting, sending, paying). **Hidden failure:** what does the person using this see when an outside call
+   fails? Look for a default value that hides the error, `.catch(() => [])`, log-and-forget, a request without a
+   timeout, and work that is not rolled back halfway. "Unknown" and "none" have to look different.
 2. **Security:** secrets (keys, passwords, `.env`, credential files) in the commit; untrusted input escaped
    (HTML/iframe, SQL parameters, shell commands, file paths); unauthorised access; secrets leaking into logs.
    Deeper attacker-minded checks belong to `security-gate`.
 3. **Data and compatibility:** schema changes work with existing data; all callers of renamed or removed public
    functions were updated; settings and file formats stay backwards compatible.
 4. **Tests:** new behaviour has tests; assertions actually test something (no empty `assert True`, no overly broad
-   `except`); the gate is green.
-5. **Quality gate:** anything other than PASS is a major finding on its own.
+   `except`; the expected value is not copied from the code's own calculation; a mock does not return what the real
+   service never would); the gate is green.
+5. **Quality gate:** anything other than PASS is a major finding on its own. A change that loosens a threshold, a lint
+   setting or a CI step needs a written reason.
 6. **Scope:** the commit does what it says; no unrelated changes, needless reformatting or leftovers (commented-out
    code, debug output).
 7. **Readability and maintenance:** names, unnecessary complexity, duplication, misleading comments.
 8. **Docs:** if user-facing behaviour, settings or commands changed, the README/guides were updated.
 9. **Commit message:** clear about what and why; subject ≤ 72 characters.
 
+### A second reader: high-risk changes only
+
+When the change touches **payment, sign-in or permissions, the database structure, or a money or trading
+calculation**, the author cannot approve it alone. After your own review, start **one** subagent that did not write
+the code and has a clean context:
+
+- Give it only the repository path, the range, the purpose of the change and the checklist in this section. Leave out
+  your findings, your reasoning and any "looks fine". It reads and reports; it does not change files.
+- Its major and minor findings weigh the same as yours. Close one as wrong only by showing it in the code or by
+  running it, and write that under the verdict.
+- After the fixes, let the same agent check its own findings against the fix. If you still disagree after two rounds,
+  ask the user.
+- If no subagent can be started, the second reading did not happen: say so in the verdict and leave the approval to
+  the user.
+
+Do not start a subagent for other changes; it costs more than it finds.
+
 ## 3. Classify
 
-- **Major (blocking):** bugs or wrong behaviour, a security hole or leaked secret, risk of data loss, broken callers
-  or backwards incompatibility, a FAIL from the quality gate or no gate run at all, new logic without any tests, a
+- **Major (blocking):** bugs or wrong behaviour, code that makes a failure look like "all fine", a security hole or
+  leaked secret, risk of data loss, broken callers or backwards incompatibility, a FAIL from the quality gate or no gate run at all, new logic without any tests, a
   commit that does not do what it says.
 - **Minor:** naming, missing or misleading comments/docs, small readability fixes, weak test assertions, the commit
   message, small unrelated changes.
@@ -76,6 +97,7 @@ Policy: **minor findings block approval too.** Do not turn taste into findings y
 
 ### Checked
 Quality gate: PASS/FAIL (summary) · tests · security · compatibility · docs · commit message
+Second reader: not needed | done (n findings, all closed) | could not run (why)
 ```
 
 Write "none" under any empty heading. APPROVED only when major = 0 and minor = 0.

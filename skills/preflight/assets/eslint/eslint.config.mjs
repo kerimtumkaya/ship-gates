@@ -8,7 +8,7 @@ import * as astroParser from "astro-eslint-parser";
 const rules = {
   ...js.configs.recommended.rules,
   complexity: ["error", 15],
-  "no-empty": ["error", { allowEmptyCatch: true }],
+  "no-empty": "error", // an empty catch needs a comment that says why the error may disappear
   "no-irregular-whitespace": ["error", { skipStrings: true, skipTemplates: true, skipRegExps: true, skipComments: true }],
   "no-control-regex": "off", // stripping control characters is what such a pattern is for
   "no-undef": "off", // needs a list of globals per file; TypeScript and the tests cover it

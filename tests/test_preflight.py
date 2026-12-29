@@ -202,6 +202,51 @@ def test_scripts_that_print_fail_have_to_fail(pf, repo, name, text, count):
 
 
 # --- scope ----------------------------------------------------------------------------------------------------
+HANDLER = "def f(rows):\n    for r in rows:\n        try:\n            r.send()\n        {}\n"
+
+
+@pytest.mark.parametrize("handler, count", [
+    ("except Exception:\n            continue", 1),
+    ("except:\n            pass", 1),
+    ("except (KeyError, Exception) as e:\n            return None", 1),
+    ("except builtins.BaseException:\n            return [], {}, set()", 1),
+    ("except Exception:\n            return pd.DataFrame()", 1),
+    ("except Exception:  # noqa: BLE001\n            pass", 1),
+    ("except Exception:  # pylint: disable=broad-exception-caught\n            pass", 1),
+    ("except Exception:  # noqa: BLE001 - a lost metric does not matter\n            pass", 0),
+    ("except Exception:\n            # the next run sends it again\n            continue", 0),
+    ("except Exception:\n            return fallback(r)", 0),
+    ("except Exception:\n            return list(rows)", 0),
+    ("except Exception:\n            return {'state': 'unknown'}", 0),
+    ("except Exception as e:\n            log(type(e).__name__)\n            continue", 0),
+    ("except Exception:\n            raise", 0),
+    ("except KeyError:\n            continue", 0),
+])
+def test_an_error_must_not_disappear(pf, repo, handler, count):
+    repo.write("a.py", HANDLER.replace("{}", handler, 1))
+    assert len(found(pf, repo, "swallowed")) == count
+
+
+@pytest.mark.parametrize("line, count", [
+    ("with suppress(Exception):", 1),
+    ("with contextlib.suppress(Exception):  # the file may be gone already", 0),
+    ("with suppress(FileNotFoundError):", 0),
+])
+def test_suppress_hides_errors_too(pf, repo, line, count):
+    repo.write("a.py", f"{line}\n    work()\n")
+    assert len(found(pf, repo, "swallowed")) == count
+
+
+def test_an_old_silent_handler_is_a_note_and_a_second_one_blocks(pf, repo):
+    text = HANDLER.replace("{}", "except Exception:\n            continue", 1)
+    repo.write("a.py", text)
+    base = repo.commit()
+    repo.write("a.py", "import os\n\n\n" + text)
+    assert [f.blocks for f in pf.run_checks(repo.path, base, ["swallowed"])] == [False]
+    repo.write("a.py", text + text.replace("def f", "def g"))
+    assert sorted(f.blocks for f in pf.run_checks(repo.path, base, ["swallowed"])) == [False, True]
+
+
 def test_only_new_findings_block_and_a_growing_value_blocks_again(pf, repo, capsys):
     repo.write(".env", "")
     (repo.path / "link").symlink_to("/etc/hostname")
@@ -263,6 +308,17 @@ def test_eslint_blocks_new_bugs_and_growing_complexity(pf, repo, capsys):
     assert run(pf, repo, "--only", "js") == 1
     out = capsys.readouterr().out
     assert "complexity of 22" in out and "Duplicate key 'b'. (no-dupe-keys)" in out
+
+
+def test_an_empty_catch_needs_a_reason(pf, repo, capsys):
+    repo.write("README.md", "x\n")
+    repo.commit()
+    repo.write("a.ts", "export function f() {\n  try {\n    JSON.parse(\"\");\n  } catch {}\n}\n")
+    assert run(pf, repo, "--only", "js") == 1
+    assert "no-empty" in capsys.readouterr().out
+    repo.write("a.ts", "export function f() {\n  try {\n    JSON.parse(\"\");\n  } catch {\n"
+                       "    // a broken cache entry is written again\n  }\n}\n")
+    assert run(pf, repo, "--only", "js") == 0
 
 
 def test_eslint_failure_is_a_tool_error(js, tmp_path, monkeypatch):
